@@ -93,10 +93,10 @@ class CommunityInfo(
 }
 
 data class ImportLimits(
-    val entries: Int = 2_000,
-    val scenes: Int = 1_000,
-    val unpacked: Long = 2L shl 30,
-    val sceneText: Int = 32 shl 20,
+    val entries: Int = Int.MAX_VALUE,
+    val scenes: Int = Int.MAX_VALUE,
+    val unpacked: Long = Long.MAX_VALUE,
+    val sceneText: Int = Int.MAX_VALUE,
 )
 
 class Importer(
@@ -398,14 +398,14 @@ class Importer(
     }
 
     companion object {
-        private const val MaxXml = 16 shl 20
-        const val OwnXml = 64 shl 20
+        private const val MaxXml = 1 shl 30
+        const val OwnXml = 1 shl 30
         private const val OwnMark = " am=\"app.absentmotion\""
-        private const val MaxFlaMedia = 256 shl 20
+        private const val MaxFlaMedia = 1 shl 30
         private const val MaxThumb = 2 shl 20
-        private const val MaxSide = 16384
+        private const val MaxSide = Int.MAX_VALUE
         private const val MaxFps = 240
-        private const val MaxHours = 24
+        private const val MaxHours = 100_000
 
         internal fun checkScene(root: XmlNode): UiText? {
             val width = root["width"]?.toIntOrNull() ?: 0

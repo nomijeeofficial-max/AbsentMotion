@@ -1,0 +1,72 @@
+name: patched-apk
+
+# Builds the patched AbsentMotion (foss flavour, arm64-v8a), aligns and signs it, and uploads the APK.
+# Run it from the Actions tab, or: gh workflow run patched-apk.yml -f side_by_side=true
+on:
+  workflow_dispatch:
+    inputs:
+      side_by_side:
+        description: Install next to the original app (package app.absentmotion.test, label "AbsentMotion Test")
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    container: debian:trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_NDK: /opt/android-sdk/ndk/30.0.16248370
+      KEYSTORE_B64: ${{ secrets.AM_KEYSTORE_B64 }}
+      KEYSTORE_PASS: ${{ secrets.AM_KEYSTORE_PASS }}
+    steps:
+      - name: Install packages
+        working-directory: /
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl unzip xz-utils bzip2 python3 build-essential clang lld ninja-build openjdk-21-jdk-headless
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: recursive
+      - name: Install the Android SDK
+        run: |
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          echo '2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  /tmp/cmdline-tools.zip' | sha256sum -c -
+          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+          mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.31.6" "ndk;30.0.16248370"
+      - name: Prepare the source as F-Droid does
+        run: |
+          rm -rf third_party/whisper.cpp/models third_party/whisper.cpp/examples third_party/whisper.cpp/bindings third_party/ncnn/examples third_party/ncnn/benchmark third_party/ncnn/python third_party/ncnn/images
+          echo 'org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64' >> gradle.properties
+      - name: Build Skia
+        run: tools/build_skia.sh
+      - name: Build the foss APK
+        run: |
+          EXTRA=""
+          if [ "${{ inputs.side_by_side }}" = "true" ]; then EXTRA="-PamTest=true"; fi
+          ./gradlew :app:assembleFossRelease --no-daemon $EXTRA
+      - name: Align and sign
+        run: |
+          BT="$ANDROID_HOME/build-tools/37.0.0"
+          APK=$(ls android/build/outputs/apk/foss/release/*.apk | head -n1)
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/am.jks; PASS="${KEYSTORE_PASS:-android}"
+          else
+            echo "::warning::No AM_KEYSTORE_B64 secret: using a throw-away key. Updates over this install will need an uninstall."
+            PASS=android
+            keytool -genkeypair -keystore /tmp/am.jks -storepass $PASS -keypass $PASS -alias am -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AbsentMotion patched"
+          fi
+          "$BT/zipalign" -p -f 4 "$APK" /tmp/aligned.apk
+          ALIAS=$(keytool -list -keystore /tmp/am.jks -storepass $PASS | awk -F, '/PrivateKeyEntry/{print $1; exit}')
+          mkdir -p out
+          java -jar "$BT/lib/apksigner.jar" sign --ks /tmp/am.jks --ks-pass pass:$PASS --key-pass pass:$PASS --ks-key-alias "$ALIAS" --out out/absentmotion-patched.apk /tmp/aligned.apk
+          java -jar "$BT/lib/apksigner.jar" verify --verbose out/absentmotion-patched.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: patched-apk
+          path: out/absentmotion-patched.apk

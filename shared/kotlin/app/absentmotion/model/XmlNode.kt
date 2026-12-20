@@ -145,9 +145,9 @@ data class XmlNode(
             return read(parser, 1, intArrayOf(maxNodes))
         }
 
-        const val IMPORT_NODES = 500_000
+        const val IMPORT_NODES = Int.MAX_VALUE
 
-        const val PROJECT_NODES = 2_000_000
+        const val PROJECT_NODES = Int.MAX_VALUE
 
         private const val MAX_DEPTH = 256
 
